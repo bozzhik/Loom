@@ -102,7 +102,7 @@ fn kernel(sigma: f32) -> Vec<f32> {
     weights.iter().map(|w| w / sum).collect()
 }
 
-const TAPS: usize = 8;
+const TAPS: usize = 4;
 
 fn add<const N: usize, const FIRST: bool>(sums: &mut [[f32; 4]], rows: [&[[f32; 4]]; N], weights: [f32; N]) {
     let sums = sums.as_flattened_mut();
@@ -121,10 +121,8 @@ fn weigh<'a>(sums: &mut [[f32; 4]], kernel: &[f32], row: impl Fn(usize) -> &'a [
         sums.fill([0.; 4]);
     }
     let (most, rest) = kernel.as_chunks::<TAPS>();
-    let (fours, rest) = rest.as_chunks::<4>();
     let (twos, ones) = rest.as_chunks::<2>();
     let done = weigh_blocks(sums, 0, most, &row);
-    let done = weigh_blocks(sums, done, fours, &row);
     let done = weigh_blocks(sums, done, twos, &row);
     weigh_blocks(sums, done, ones.as_chunks::<1>().0, &row);
 }
@@ -212,15 +210,15 @@ impl Gather {
     }
 
     fn row(&mut self, row: &[[u8; 4]], premultiplied: bool, line: &mut [[f32; 4]]) {
-        for (light, channel) in self.lights.as_flattened_mut().iter_mut().zip(row.as_flattened()) {
-            *light = f32::from(*channel);
-        }
-        if !premultiplied {
-            for [r, g, b, a] in &mut self.lights {
-                let scale = *a / 255.;
-                for channel in [r, g, b] {
-                    *channel *= scale;
-                }
+        if premultiplied {
+            for (light, channel) in self.lights.as_flattened_mut().iter_mut().zip(row.as_flattened()) {
+                *light = f32::from(*channel);
+            }
+        } else {
+            for (light, pixel) in self.lights.iter_mut().zip(row) {
+                let [r, g, b, a] = pixel.map(f32::from);
+                let scale = a / 255.;
+                *light = [r * scale, g * scale, b * scale, a];
             }
         }
         match self.most {
