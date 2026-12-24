@@ -124,9 +124,9 @@ public enum LoomCompiler {
         try compileDocument(source, preparePrelude: { prelude }, libraries: libraries, trust: .app, resources: resources, modules: modules, sourceID: sourceID, warnings: nil, includesSourceMap: false, moduleParseCache: moduleParseCache).document
     }
 
-    package static func compile(_ source: String, prelude: PreparedPrelude, libraries: LoomLibraries, trust: LoomTrust, resources: ((String) -> String?)?, modules: LoomModuleResolver?, sourceID: String? = nil, theme: LoomThemeVocabulary?, warnings: ((CompileError) -> Void)?, localizationReferences: (([(key: String, line: Int)]) -> Void)?) throws -> Document {
+    package static func compile(_ source: String, prelude: PreparedPrelude, libraries: LoomLibraries, trust: LoomTrust, resources: ((String) -> String?)?, modules: LoomModuleResolver?, sourceID: String? = nil, theme: LoomThemeVocabulary?, reviewed: Bool = false, warnings: ((CompileError) -> Void)?, localizationReferences: (([(key: String, line: Int)]) -> Void)?) throws -> Document {
         try compileDocument(source, preparePrelude: { prelude }, libraries: libraries, trust: trust,
-                            resources: resources, modules: modules, sourceID: sourceID, theme: theme, warnings: warnings,
+                            resources: resources, modules: modules, sourceID: sourceID, theme: theme, reviewed: reviewed, warnings: warnings,
                             includesSourceMap: false, localizationReferences: localizationReferences).document
     }
 
@@ -140,13 +140,13 @@ public enum LoomCompiler {
                                  resources: resources, modules: modules, sourceID: sourceID, moduleParseCache: nil, warnings: warnings)
     }
 
-    package static func compileWithSourceMap(_ source: String, prelude: String?, preludeCache: PreludeCache, libraries: LoomLibraries?, trust: LoomTrust, resources: ((String) -> String?)? = nil, modules: LoomModuleResolver?, sourceID: String?, moduleParseCache: ModuleParseCache?, warnings: ((CompileError) -> Void)?) throws -> (document: Document, sourceMap: [Int32: Range<Int>]) {
+    package static func compileWithSourceMap(_ source: String, prelude: String?, preludeCache: PreludeCache, libraries: LoomLibraries?, trust: LoomTrust, resources: ((String) -> String?)? = nil, modules: LoomModuleResolver?, sourceID: String?, moduleParseCache: ModuleParseCache?, reviewed: Bool = false, warnings: ((CompileError) -> Void)?) throws -> (document: Document, sourceMap: [Int32: Range<Int>]) {
         try compileDocument(source, preparePrelude: { try prelude.map(preludeCache.prepare) }, libraries: libraries, trust: trust,
-                            resources: resources, modules: modules, sourceID: sourceID, warnings: warnings, includesSourceMap: true,
+                            resources: resources, modules: modules, sourceID: sourceID, reviewed: reviewed, warnings: warnings, includesSourceMap: true,
                             moduleParseCache: moduleParseCache)
     }
 
-    private static func compileDocument(_ source: String, preparePrelude: () throws -> PreparedPrelude?, libraries: LoomLibraries?, trust: LoomTrust, resources: ((String) -> String?)?, modules: LoomModuleResolver? = nil, sourceID: String? = nil, theme: LoomThemeVocabulary? = nil, warnings: ((CompileError) -> Void)?, includesSourceMap: Bool, moduleParseCache: ModuleParseCache? = nil, localizationReferences: (([(key: String, line: Int)]) -> Void)? = nil) throws -> (document: Document, sourceMap: [Int32: Range<Int>]) {
+    private static func compileDocument(_ source: String, preparePrelude: () throws -> PreparedPrelude?, libraries: LoomLibraries?, trust: LoomTrust, resources: ((String) -> String?)?, modules: LoomModuleResolver? = nil, sourceID: String? = nil, theme: LoomThemeVocabulary? = nil, reviewed: Bool = false, warnings: ((CompileError) -> Void)?, includesSourceMap: Bool, moduleParseCache: ModuleParseCache? = nil, localizationReferences: (([(key: String, line: Int)]) -> Void)? = nil) throws -> (document: Document, sourceMap: [Int32: Range<Int>]) {
         guard trust == .app || source.utf8.count <= LoomRuntimeLimits.sourceBytes else {
             throw CompileError(message: "source is larger than 1 MiB", line: 1, column: 1)
         }
@@ -233,6 +233,7 @@ public enum LoomCompiler {
         gen.moduleResolver = modules
         gen.sourceID = sourceID
         gen.collectsWarnings = warnings != nil
+        if reviewed { gen.review = DocumentReview(texts: referencing) }
         gen.lintsUnscrolledLists = warnings != nil && trust < .app
         gen.themeVocabulary = theme
         if let localizationReferences { localizationReferences(LoomSourceIndex.scan(tokens).strings) }
@@ -531,6 +532,7 @@ struct Codegen {
     var vectorIndex: [UInt64: Int] = [:]
     var warnings: [CompileError] = []
     var collectsWarnings = false
+    var review: DocumentReview?
     var dynamicRepeatWarnings: [Int32: CompileError] = [:]
     var lintsUnscrolledLists = false
     var unscrolledLists: [Int32: CompileError] = [:]
@@ -733,6 +735,7 @@ struct Codegen {
             scope.localCount = Int32(h.params.count)
             handlers.append(Handler(name: h.name, parameters: h.params.count, action: try action(h.body, scope, exclusive: h.exclusive)))
         }
+        reviewDocument(handlers)
         if !dynamicRepeatWarnings.isEmpty { warnAboutEagerRepeats(root, written: Codegen.writtenSlots(actions)) }
         if !unscrolledLists.isEmpty { warnAboutUnscrolledLists(root) }
         let snapsPixels = nodes.contains { $0.props.contains { $0.key == .pixelSnap } }
@@ -1032,6 +1035,7 @@ struct Codegen {
                     guard inner.localCount < Self.maxLocals else { throw error("more than \(Self.maxLocals) locals in scope", l) }
                     props.append(Prop(.items, value))
                     inner.bindLocal(name)
+                    review?.note(let: name, e, inner)
                 }
                 inner.lets.insert(name)
                 if !branches.open.isEmpty { inner.letValues[name] = e }
@@ -1189,7 +1193,7 @@ struct Codegen {
             var children = [add(Node(kind: .group, children: try views(then, scope)))]
             if let o = otherwise { children.append(add(Node(kind: .group, children: try views(o, scope)))) }
             let condition: PropValue
-            if case let .code(code) = folded { condition = .expr(internExpr(code)) } else { condition = try foldedProperty(cond, scope) ?? propValue(cond, scope) }
+            if case let .code(code) = folded { condition = .expr(internExpr(code)); review?.note(cond, scope, condition) } else { condition = try foldedProperty(cond, scope) ?? propValue(cond, scope) }
             if case let .constant(c) = condition {
                 let pick = c.isTruthy ? children.first : children.dropFirst().first
                 return pick.map { nodes[Int($0)].children.array } ?? []
@@ -2195,7 +2199,9 @@ struct Codegen {
         let usage = ".onChange(of: value) { … } takes one value and one action block, which reads newValue and oldValue"
         guard m.args.count == 2, case let .expr(watched)? = m.args.first(where: { $0.label == "of" })?.value,
               let block = m.args.first(where: { $0.label != "of" }), block.label == nil, case let .action(stmts) = block.value else { throw error(usage, m.loc) }
-        props.append(Prop(.changeOf, .expr(try exprRef(watched, scope))))
+        let value = PropValue.expr(try exprRef(watched, scope))
+        review?.note(watched, scope, value)
+        props.append(Prop(.changeOf, value))
         props.append(Prop(.onChangeOf, .action(try action(stmts, actionScope(.onChangeOf, scope), exclusive: false))))
     }
 
@@ -2873,7 +2879,9 @@ struct Codegen {
     }
 
     mutating func propValue(_ e: ExprAST, _ scope: Scope) throws -> PropValue {
-        try foldedProperty(e, scope) ?? .expr(exprRef(e, scope))
+        let value = try foldedProperty(e, scope) ?? .expr(exprRef(e, scope))
+        review?.note(e, scope, value)
+        return value
     }
 
     private enum FoldedCondition {
@@ -3682,6 +3690,12 @@ struct Codegen {
     }
 
     mutating func action(_ stmts: [StmtAST], _ scope: Scope, exclusive: Bool = false) throws -> Int32 {
+        let index = try compiledAction(stmts, scope, exclusive: exclusive)
+        review?.note(stmts, scope, action: index)
+        return index
+    }
+
+    private mutating func compiledAction(_ stmts: [StmtAST], _ scope: Scope, exclusive: Bool) throws -> Int32 {
         if exclusive || needsCPS(stmts) {
             return try compileAsyncAction(stmts, scope, exclusive: exclusive)
         }

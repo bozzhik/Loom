@@ -119,6 +119,7 @@ These reach a document under other names. `loomc docs <SwiftUI name>` prints the
 | Animate a change, transitions, lists, expand and collapse, text morph, keyframes | `animation` |
 | Tests, mock files, scenarios, screenshots, the element tree | `testing` |
 | A message from `loomc` you don't understand | `troubleshooting` |
+| A warning of `loomc check` about something the user would notice, with a wrong and a right example | `checks` |
 | Built-in functions | `stdlib` |
 | Complex screens that combine the primitives: a chat thread, a media grid with a viewer, a profile with a collapsing header | `recipes` |
 | Host screens, overrides, `meta` keys; the `loom_*` agent tools | `screens`, `agents` |

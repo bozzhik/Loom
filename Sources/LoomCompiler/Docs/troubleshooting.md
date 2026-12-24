@@ -31,6 +31,7 @@ Messages from `loomc` and surprises at run time, each with its cause and fix. Re
 | `.keyframes doesn't know the curve "easeInEaseOut"` (also a weight or a text alignment) | A misspelled or foreign name, which silently plays or shows the default | Use the name in the message; values that come from a variable or a parameter aren't checked |
 | `regexMatches can't read this pattern and always returns nil` | The pattern uses syntax that Loom doesn't have | The message names the reason and the character; the `stdlib` topic lists what a pattern may contain |
 | A warning about `.frame(...)` followed by `.padding(...)` | Padding on a fixed axis is inside the frame | Use `margin` for space outside |
+| `This sort runs again on every step of the scroll` (also a filter, a group or a join; a gesture or a frame) | An expression or an action that runs on every step works through a whole list | Name the result in a `let`, or run the action with `.onChange(of:)` (the `checks` topic) |
 | `skipped: <screen> does not compile` | The test or mock file's screen has an error | Fix the error reported under the screen |
 
 ## Test messages

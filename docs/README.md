@@ -21,6 +21,7 @@ Loom is a declarative UI engine for macOS: documents in a small SwiftUI-like lan
 | Animating changes: transitions, lists, shared elements, keyframe timelines, gesture- and scroll-driven motion | [animation](../Sources/LoomCompiler/Docs/animation.md) |
 | Tests, mock files, scenarios, screenshots, the element tree | [testing](../Sources/LoomCompiler/Docs/testing.md) |
 | A message you don't understand | [troubleshooting](../Sources/LoomCompiler/Docs/troubleshooting.md) |
+| A warning of `loomc check` about something the user would notice, with a wrong and a right example | [checks](../Sources/LoomCompiler/Docs/checks.md) |
 | Built-in functions | [stdlib](../Sources/LoomCompiler/Docs/stdlib.md) |
 | Complex screens built from the primitives: a chat thread, a media grid with a viewer, a profile with a collapsing header | [recipes](../Sources/LoomCompiler/Docs/recipes.md) |
 | Host screens, overrides, `meta` keys; the `loom_*` agent tools | [screens](../Sources/LoomCompiler/Docs/screens.md), [agents](../Sources/LoomCompiler/Docs/agents.md) |
