@@ -140,6 +140,18 @@ final class FrameWorkLintTests: XCTestCase {
         XCTAssertEqual(try findings(source.replacingOccurrences(of: "tick(dt)", with: "advance(dt)")).count, 0)
     }
 
+    func testAListThatTheFrameItselfChangesIsNotReported() throws {
+        func source(_ tick: String) -> String {
+            "state items = []\nstate live = []\nstate t = 0.0\non tick(dt) { t = t + dt\n\(tick) }\nfunc advance() { live = map(live, r => r) }\nVStack { Text(\"\\(count(filter(live, r => r.pinned))) \\(t)\") }"
+        }
+        XCTAssertEqual(try findings(source("")).map(\.line), [7])
+        XCTAssertEqual(try findings(source("live = map(live, r => r)")).count, 0)
+        XCTAssertEqual(try findings(source("advance()")).count, 0)
+        XCTAssertEqual(try findings(source("live = filter(live, r => t < r.end)")).count, 0)
+        XCTAssertEqual(try findings(source("live = filter(items, r => r.pinned)")).map(\.line), [5])
+        XCTAssertEqual(try findings(source("live = filter(items, r => r.end > dt)")).count, 0)
+    }
+
     func testAnActionThatRunsOnEveryStepIsReported() throws {
         func source(_ change: String) -> String {
             "state items = []\nstate seen = []\nstate y = 0\nScrollView(offset: $y) { Text(\"a\") }\(change)"

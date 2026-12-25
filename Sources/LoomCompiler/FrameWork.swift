@@ -72,15 +72,20 @@ struct FrameWork {
             case let .animate(_, body):
                 follow(body, moving: moving, moment: moment, scope)
             case let .ifElse(condition, then, otherwise):
-                switch condition {
-                case .ident("ended", _), .ident("began", _): break
-                default: follow(then, moving: moving, moment: moment, scope)
-                }
-                if case .unary(.not, .ident("ended", _)) = condition { break }
-                follow(otherwise, moving: moving, moment: moment, scope)
+                let runs = Self.branches(condition)
+                if runs.then { follow(then, moving: moving, moment: moment, scope) }
+                if runs.otherwise { follow(otherwise, moving: moving, moment: moment, scope) }
             default:
                 continue
             }
+        }
+    }
+
+    static func branches(_ condition: ExprAST) -> (then: Bool, otherwise: Bool) {
+        switch condition {
+        case .ident("ended", _), .ident("began", _): return (false, true)
+        case .unary(.not, .ident("ended", _)): return (true, false)
+        default: return (true, true)
         }
     }
 
@@ -161,6 +166,7 @@ struct FrameWorkScan {
     let review: DocumentReview
     let work: FrameWork
     let written: Set<Int32>
+    private var restless: Set<String> = []
     private var names: [DocumentReview.Name: FrameReading] = [:]
     private var calls: [Call: (reading: FrameReading, found: [FrameSite])] = [:]
     private var found: [FrameSite] = []
@@ -173,6 +179,57 @@ struct FrameWorkScan {
         self.review = review
         self.work = work
         written = Codegen.writtenSlots(gen.actions)
+        var visited: Set<String> = []
+        for (action, _) in work.blocks {
+            if let block = review.blocks[action] { collectWrites(block.statements, module: block.scope.module, &visited) }
+        }
+    }
+
+    private mutating func collectWrites(_ statements: [StmtAST], module: Int, _ visited: inout Set<String>) {
+        for statement in statements {
+            switch statement {
+            case let .assign(name, _, _), let .compound(name, _, _, _), let .append(name, _, _), let .remove(name, _, _), let .setField(name, _, _, _, _), let .setIndex(name, _, _, _), let .toggle(name, _):
+                if module == 0 { restless.insert(name) }
+            case let .animate(_, body), let .forEach(_, _, _, body, _): collectWrites(body, module: module, &visited)
+            case let .ifElse(condition, then, otherwise):
+                let runs = FrameWork.branches(condition)
+                if runs.then { collectWrites(then, module: module, &visited) }
+                if runs.otherwise { collectWrites(otherwise, module: module, &visited) }
+            case let .callAction(name, _, _):
+                let symbol = gen.modules?.symbol(name, module: module) ?? name
+                guard let function = gen.file.actionFunctions[symbol], visited.insert(symbol).inserted else { continue }
+                collectWrites(function.body, module: gen.modules?.origins[symbol] ?? 0, &visited)
+            default: continue
+            }
+        }
+    }
+
+    private func changes(_ e: ExprAST, _ steady: Set<String>, _ scope: Scope, _ visited: inout Set<String>) -> Bool {
+        switch e {
+        case .literal, .enumCase: return false
+        case .awaitCall: return true
+        case let .ident(name, _), let .binding(name, _):
+            if steady.contains(name) { return false }
+            return scope.module != 0 || gen.slots[name] == nil || work.slots[name] != nil || restless.contains(name)
+        case let .field(value, _, _), let .unary(_, value): return changes(value, steady, scope, &visited)
+        case let .lambda(params, body, _): return changes(body, steady.union(params), scope, &visited)
+        case let .interpolation(parts), let .list(parts): return parts.contains { changes($0, steady, scope, &visited) }
+        case let .record(fields): return fields.contains { changes($0.1, steady, scope, &visited) }
+        case let .index(a, b), let .binary(_, a, b): return changes(a, steady, scope, &visited) || changes(b, steady, scope, &visited)
+        case let .ternary(a, b, c): return [a, b, c].contains { changes($0, steady, scope, &visited) }
+        case let .call(name, args, _):
+            if args.contains(where: { changes($0, steady, scope, &visited) }) { return true }
+            let symbol = gen.modules?.symbol(name, module: scope.module) ?? name
+            guard let function = gen.pureDeclaration(symbol) else { return Builtin.named(name).map(Self.volatile.contains) ?? (EachOp.named(name) == nil) }
+            guard visited.insert(symbol).inserted else { return false }
+            let origin = Scope(parent: nil, module: gen.modules?.origins[symbol] ?? 0)
+            var known = Set(function.params)
+            for binding in gen.file.funcBindings[symbol] ?? [] {
+                if changes(binding.value, known, origin, &visited) { return true }
+                known.insert(binding.name)
+            }
+            return changes(function.body, known, origin, &visited)
+        }
     }
 
     mutating func scan() -> [(site: FrameSite, frame: String)] {
@@ -203,7 +260,10 @@ struct FrameWorkScan {
         for (action, moment, frame) in work.blocks.map({ ($0.action, $0.moment, nil) }) + watched {
             guard let block = review.blocks[action] else { continue }
             var visited: Set<String> = []
-            if let site = first(in: block.statements, block.scope, [:], &visited) { out.append((site, moment, frame)) }
+            guard let site = first(in: block.statements, block.scope, [:], &visited) else { continue }
+            var reached: Set<String> = []
+            if moment != .scroll, changes(site.expression, [], block.scope, &reached) { continue }
+            out.append((site, moment, frame))
         }
         return out
     }
@@ -384,7 +444,7 @@ struct FrameWorkScan {
             if level.locals[name] != nil { return FrameReading() }
             at = level.parent
         }
-        guard scope.module == 0, work.slots[name] != nil else { return FrameReading() }
+        guard scope.module == 0, work.slots[name] != nil else { return FrameReading(pure: scope.module != 0 || !restless.contains(name)) }
         if let field, work.slots[name] == .scroll, !FrameWork.scrollFields.contains(field) { return FrameReading() }
         return FrameReading(frame: name, varies: true)
     }
