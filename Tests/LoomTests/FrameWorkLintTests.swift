@@ -71,6 +71,7 @@ final class FrameWorkLintTests: XCTestCase {
 
     func testWorkUnderAConditionOfTheOffsetIsNotReported() throws {
         XCTAssertEqual(try findings(scrolled(#"Text("\(y > 100 ? join(items, ", ") : "")")"#)).count, 0)
+        XCTAssertEqual(try findings(scrolled(#"Text(y > 100 ? "\(join(items, ", ")) \(y)" : "")"#)).count, 0)
         XCTAssertEqual(try findings(scrolled(#"Text(y < 0 && count(filter(items, r => r.pinned)) > 0 ? "a" : "b")"#)).count, 0)
     }
 
