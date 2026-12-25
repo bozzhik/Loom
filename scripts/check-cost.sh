@@ -19,6 +19,7 @@ if [ $# -eq 0 ]; then
     [ $# -eq 8 ] && break
   done < <(find Sources Tests Benchmarks Devkit \( -name .build -o -name node_modules \) -prune -o -name '*.loom' ! -name '*.test.loom' ! -name '*.mock.loom' -printf '%s %p\n' | sort -k1,1nr -k2 | cut -d' ' -f2-)
 fi
+export SWIFT_DETERMINISTIC_HASHING=1
 count() {
   valgrind --tool=callgrind --callgrind-out-file=/dev/null "$@" 2>&1 > /dev/null | awk '/Collected/ { print $4 }'
 }

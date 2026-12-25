@@ -12,15 +12,9 @@ final class DocumentReview {
         let scope: Scope
     }
 
-    struct Name: Hashable {
-        let scope: ObjectIdentifier
-        let name: String
-        var field: String?
-    }
-
     let texts: [String]
     private(set) var values: [Value] = []
-    private(set) var lets: [Name: ExprAST] = [:]
+    private var lets: [ObjectIdentifier: [String: ExprAST]] = [:]
     private(set) var blocks: [Int32: Block] = [:]
     private var scopes: [Scope] = []
 
@@ -33,9 +27,11 @@ final class DocumentReview {
 
     func note(let name: String, _ expression: ExprAST, _ scope: Scope) {
         scopes.append(scope)
-        let key = Name(scope: ObjectIdentifier(scope), name: name)
-        lets[key] = lets[key] == nil ? expression : .literal(.null)
+        let known = lets[ObjectIdentifier(scope)]?[name] != nil
+        lets[ObjectIdentifier(scope), default: [:]][name] = known ? .literal(.null) : expression
     }
+
+    func value(of name: String, in scope: Scope) -> ExprAST? { lets[ObjectIdentifier(scope)]?[name] }
 
     func note(_ statements: [StmtAST], _ scope: Scope, action: Int32) {
         if blocks[action] == nil { blocks[action] = Block(statements: statements, scope: scope) }

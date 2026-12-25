@@ -8,7 +8,7 @@ What `loomc check` and the editor warn about because the user of the app would n
 
 `This sort runs again on every step of the scroll`
 
-A list is sorted, filtered, grouped or joined into text again on every step of a scroll or a gesture, or on every frame of `on tick`. With a long list the app drops frames.
+A list is sorted, filtered, grouped or joined into text again on every step of a scroll or a gesture, or on every frame of `on tick`. The longer the list, the less of the frame is left for drawing: on a desktop PC, sorting 2,000 records or joining 2,000 names takes about 0.16 ms.
 
 An expression is evaluated again when anything it reads changes. These change on every step:
 

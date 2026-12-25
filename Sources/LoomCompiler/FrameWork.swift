@@ -13,14 +13,24 @@ struct FrameWork {
         }
     }
 
-    static let scrollFields: Set<String> = ["x", "y", "fromBottom", "fromTrailing"]
-    static let gestures: [PropKey: Set<String>] = [
-        .onDrag: ["dx", "dy", "vx", "vy"],
-        .onMagnify: ["magnification"],
-        .onRotate: ["degrees"],
-        .onScroll: ["dx", "dy"],
-    ]
-    static let arithmetic: Set<Builtin> = [.min, .max, .abs, .clamp, .sin, .cos, .tan, .atan2, .pow, .sqrt, .log]
+    static func scrolls(_ field: String) -> Bool { ["x", "y", "fromBottom", "fromTrailing"].contains(field) }
+
+    private static func movement(_ key: PropKey) -> Set<String>? {
+        switch key {
+        case .onDrag: return ["dx", "dy", "vx", "vy"]
+        case .onMagnify: return ["magnification"]
+        case .onRotate: return ["degrees"]
+        case .onScroll: return ["dx", "dy"]
+        default: return nil
+        }
+    }
+
+    private static func isArithmetic(_ builtin: Builtin) -> Bool {
+        switch builtin {
+        case .min, .max, .abs, .clamp, .sin, .cos, .tan, .atan2, .pow, .sqrt, .log: return true
+        default: return false
+        }
+    }
 
     var slots: [String: Moment] = [:]
     var blocks: [(action: Int32, moment: Moment)] = []
@@ -43,7 +53,7 @@ struct FrameWork {
                 case let (.onChangeOf, .action(action)):
                     if let watchedValue { watched.append((watchedValue, action)) }
                 case let (key, .action(action)):
-                    guard let moving = Self.gestures[key], let block = review.blocks[action] else { continue }
+                    guard let moving = Self.movement(key), let block = review.blocks[action] else { continue }
                     follow(block.statements, moving: moving, moment: .gesture, block.scope)
                     blocks.append((action, .gesture))
                 default: continue
@@ -97,7 +107,7 @@ struct FrameWork {
         case let .unary(.neg, value): return moves(value, moving)
         case let .binary(op, a, b): return [.add, .sub, .mul, .div].contains(op) && (moves(a, moving) || moves(b, moving))
         case let .ternary(_, a, b): return moves(a, moving) || moves(b, moving)
-        case let .call(name, args, _): return Builtin.named(name).map(arithmetic.contains) == true && args.contains { moves($0, moving) }
+        case let .call(name, args, _): return Builtin.named(name).map(isArithmetic) == true && args.contains { moves($0, moving) }
         default: return false
         }
     }
@@ -153,26 +163,43 @@ struct FrameSite {
 }
 
 struct FrameWorkScan {
-    struct Call: Hashable {
-        let symbol: String
-        let arguments: [UInt8]
+    private static func work(_ op: EachOp) -> String? {
+        switch op {
+        case .filter: return "filter"
+        case .sortBy: return "sort"
+        case .groupBy: return "group"
+        default: return nil
+        }
     }
 
-    static let works: [EachOp: String] = [.filter: "filter", .sortBy: "sort", .groupBy: "group"]
-    static let listWorks: [Builtin: String] = [.sort: "sort", .filterEq: "filter", .join: "join"]
-    static let volatile: Set<Builtin> = [.random, .uuid]
+    private static func work(_ builtin: Builtin) -> String? {
+        switch builtin {
+        case .sort: return "sort"
+        case .filterEq: return "filter"
+        case .join: return "join"
+        default: return nil
+        }
+    }
+
+    private static func isVolatile(_ builtin: Builtin) -> Bool { builtin == .random || builtin == .uuid }
+
+    private static func key(_ symbol: String, _ arguments: [UInt8]) -> String {
+        var key = symbol + "("
+        for argument in arguments { key.unicodeScalars.append(Unicode.Scalar(65 + argument)) }
+        return key
+    }
 
     let gen: Codegen
     let review: DocumentReview
     let work: FrameWork
     let written: Set<Int32>
     private var restless: Set<String> = []
-    private var names: [DocumentReview.Name: FrameReading] = [:]
-    private var calls: [Call: (reading: FrameReading, found: [FrameSite])] = [:]
+    private var names: [ObjectIdentifier: [String: FrameReading]] = [:]
+    private var calls: [String: (reading: FrameReading, found: [FrameSite])] = [:]
     private var found: [FrameSite] = []
     private var function: String?
     private var frames: [Int32: String] = [:]
-    private var costs: [Call: String?] = [:]
+    private var costs: [String: String?] = [:]
 
     init(gen: Codegen, review: DocumentReview, work: FrameWork) {
         self.gen = gen
@@ -220,7 +247,7 @@ struct FrameWorkScan {
         case let .call(name, args, _):
             if args.contains(where: { changes($0, steady, scope, &visited) }) { return true }
             let symbol = gen.modules?.symbol(name, module: scope.module) ?? name
-            guard let function = gen.pureDeclaration(symbol) else { return Builtin.named(name).map(Self.volatile.contains) ?? (EachOp.named(name) == nil) }
+            guard let function = gen.pureDeclaration(symbol) else { return Builtin.named(name).map(Self.isVolatile) ?? (EachOp.named(name) == nil) }
             guard visited.insert(symbol).inserted else { return false }
             let origin = Scope(parent: nil, module: gen.modules?.origins[symbol] ?? 0)
             var known = Set(function.params)
@@ -341,7 +368,7 @@ struct FrameWorkScan {
     }
 
     private mutating func costs(_ symbol: String, _ declaration: PureFunction, _ arguments: [Bool], _ depth: Int) -> String? {
-        let key = Call(symbol: symbol, arguments: arguments.map { $0 ? 1 : 0 })
+        let key = Self.key(symbol, arguments.map { $0 ? 1 : 0 })
         if let known = costs[key] { return known }
         costs[key] = .some(nil)
         let scope = Scope(parent: nil, module: gen.modules?.origins[symbol] ?? 0)
@@ -358,8 +385,8 @@ struct FrameWorkScan {
     }
 
     private static func kind(_ name: String, _ args: [ExprAST]) -> String? {
-        if let op = EachOp.named(name), args.contains(where: { if case .lambda = $0 { return true }; return false }) { return works[op] }
-        return Builtin.named(name).flatMap { listWorks[$0] }
+        if let op = EachOp.named(name), args.contains(where: { if case .lambda = $0 { return true }; return false }) { return work(op) }
+        return Builtin.named(name).flatMap(work)
     }
 
     private mutating func join(_ parts: [ExprAST], _ scope: Scope, _ bound: [String: FrameReading], _ depth: Int) -> FrameReading {
@@ -421,31 +448,31 @@ struct FrameWorkScan {
     private mutating func named(_ name: String, _ field: String?, _ scope: Scope, _ depth: Int) -> FrameReading {
         var at: Scope? = scope
         while let level = at {
-            var key = DocumentReview.Name(scope: ObjectIdentifier(level), name: name)
-            if let value = review.lets[key] {
-                if let known = names[key] { return known }
-                names[key] = FrameReading()
+            let place = ObjectIdentifier(level)
+            if let value = review.value(of: name, in: level) {
+                if let known = names[place]?[name] { return known }
+                names[place, default: [:]][name] = FrameReading()
                 let mark = found.count
                 var reading = read(value, level, [:], depth + 1)
                 found.removeSubrange(mark...)
                 if !reading.varies { reading.frame = nil }
                 reading.heavy = nil
                 reading.step = nil
-                names[key] = reading
+                names[place, default: [:]][name] = reading
                 return reading
             }
             if let (value, origin) = level.params[name] {
-                key.field = field
-                if let known = names[key] { return known }
+                let key = field.map { name + "." + $0 } ?? name
+                if let known = names[place]?[key] { return known }
                 let reading = read(field.map { .field(value, $0, nil) } ?? value, origin, [:], depth + 1)
-                names[key] = reading
+                names[place, default: [:]][key] = reading
                 return reading
             }
             if level.locals[name] != nil { return FrameReading() }
             at = level.parent
         }
         guard scope.module == 0, work.slots[name] != nil else { return FrameReading(pure: scope.module != 0 || !restless.contains(name)) }
-        if let field, work.slots[name] == .scroll, !FrameWork.scrollFields.contains(field) { return FrameReading() }
+        if let field, work.slots[name] == .scroll, !FrameWork.scrolls(field) { return FrameReading() }
         return FrameReading(frame: name, varies: true)
     }
 
@@ -456,7 +483,7 @@ struct FrameWorkScan {
             return each(e, op, args, loc, scope, bound, depth)
         }
         let reading = join(args, scope, bound, depth)
-        guard let builtin = Builtin.named(name), !Self.volatile.contains(builtin) else {
+        guard let builtin = Builtin.named(name), !Self.isVolatile(builtin) else {
             var reading = reading
             reading.pure = false
             return reading
@@ -467,7 +494,7 @@ struct FrameWorkScan {
             if case .binary(.div, _, _)? = args.first { return stepped(reading, e) }
             return reading
         default:
-            guard let kind = Self.listWorks[builtin], let list = args.first, !bounded(list, scope, Self.short(bound), 0) else { return reading }
+            guard let kind = Self.work(builtin), let list = args.first, !bounded(list, scope, Self.short(bound), 0) else { return reading }
             return working(reading, FrameSite(expression: e, work: kind, loc: loc, module: scope.module, function: function))
         }
     }
@@ -499,7 +526,7 @@ struct FrameWorkScan {
         var reading = combine([source] + others)
         reading.levels &= ~own
         if reading.movable { found.removeSubrange(mark...) }
-        guard let kind = Self.works[op], let list = args.first, !bounded(list, scope, Self.short(bound), 0) else { return reading }
+        guard let kind = Self.work(op), let list = args.first, !bounded(list, scope, Self.short(bound), 0) else { return reading }
         return working(reading, FrameSite(expression: e, work: kind, loc: loc, module: scope.module, function: function))
     }
 
@@ -513,7 +540,7 @@ struct FrameWorkScan {
             reading.short = bounded(arg, scope, Self.short(bound), 0)
             return reading
         }
-        let key = Call(symbol: symbol, arguments: readings.map { ($0.frame != nil ? 1 : 0) | ($0.varies ? 2 : 0) | ($0.levels != 0 ? 4 : 0) | ($0.pure ? 8 : 0) | ($0.short ? 16 : 0) })
+        let key = Self.key(symbol, readings.map { ($0.frame != nil ? 1 : 0) | ($0.varies ? 2 : 0) | ($0.levels != 0 ? 4 : 0) | ($0.pure ? 8 : 0) | ($0.short ? 16 : 0) })
         let body: (reading: FrameReading, found: [FrameSite])
         if let known = calls[key] {
             body = known
@@ -588,7 +615,7 @@ struct FrameWorkScan {
             if let known = short[name] { return known }
             var at: Scope? = scope
             while let level = at {
-                if let value = review.lets[DocumentReview.Name(scope: ObjectIdentifier(level), name: name)] { return bounded(value, level.parent ?? level, [:], depth + 1) }
+                if let value = review.value(of: name, in: level) { return bounded(value, level.parent ?? level, [:], depth + 1) }
                 if let (value, origin) = level.params[name] { return bounded(value, origin, [:], depth + 1) }
                 if level.locals[name] != nil { return false }
                 at = level.parent
@@ -634,7 +661,7 @@ extension Codegen {
     }
 
     static func frameWorkMessage(_ site: FrameSite, _ frame: String, _ moment: FrameWork.Moment) -> String {
-        let start = "This \(site.work) runs again on every \(moment.phrase), because the same expression reads \(frame): with a long list the app drops frames. "
+        let start = "This \(site.work) runs again on every \(moment.phrase), because the same expression reads \(frame): the longer the list, the less of the frame is left for drawing. "
         if let step = site.step {
             return start + "Only a step of \(frame) matters here, so name it in a let above, and the work repeats only when the step changes: let step = \(frameWorkSource(step))"
         }
@@ -644,7 +671,7 @@ extension Codegen {
     }
 
     static func frameWorkMessage(_ site: FrameSite, _ moment: FrameWork.Moment, _ frame: String?) -> String {
-        let start = "This \(site.work) runs again on every \(moment.phrase), because the action around it does: with a long list the app drops frames. "
+        let start = "This \(site.work) runs again on every \(moment.phrase), because the action around it does: the longer the list, the less of the frame is left for drawing. "
         guard moment == .scroll else { return start + "Run it when its data changes and keep the result in a state slot that the action reads" }
         return start + "Run the action only when a step of the scroll changes: .onChange(of: floor(\(frame ?? "offset") / 40)) { … }"
     }

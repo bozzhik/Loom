@@ -20,7 +20,7 @@ final class FrameWorkLintTests: XCTestCase {
         XCTAssertEqual(found.map(\.line), [5])
         XCTAssertEqual(found.map(\.strict), [false])
         let message = try XCTUnwrap(found.first).message
-        XCTAssertTrue(message.hasPrefix("This sort runs again on every step of the scroll, because the same expression reads y: with a long list the app drops frames."), message)
+        XCTAssertTrue(message.hasPrefix("This sort runs again on every step of the scroll, because the same expression reads y: the longer the list, the less of the frame is left for drawing."), message)
         XCTAssertTrue(message.contains("let sorted = sortBy(items, r => r.date)"), message)
     }
 
@@ -54,6 +54,7 @@ final class FrameWorkLintTests: XCTestCase {
 
     func testAStepOfTheOffsetShieldsWhatReadsItFromALet() throws {
         XCTAssertEqual(try findings(scrolled("let page = floor(y / 200)\n" + #"Text("\(page) \(count(filter(items, r => r.page == page)))")"#)).count, 0)
+        XCTAssertEqual(try findings(scrolled("let page = floor(y / 200)\n" + #"Text("\(page) \(count(filter(items, r => r.pinned)))")"#)).count, 0)
         XCTAssertEqual(try findings(scrolled("let past = y > 200\n" + #"Text("\(count(filter(items, r => r.shown == past)))")"#)).count, 0)
         XCTAssertEqual(try findings(scrolled("let half = y / 2\n" + #"Text("\(half) \(count(filter(items, r => r.pinned)))")"#)).map(\.line), [6])
     }
@@ -220,7 +221,7 @@ final class FrameWorkLintTests: XCTestCase {
         for i in 1...60 { source += "func f\(i)(a) = f\(i - 1)(a) + f\(i - 1)(a)\n" }
         source += "component C0(a) { Text(\"\\(a) \\(y)\") }\n"
         for i in 1...20 { source += "component C\(i)(a) { let b = \"\\(a)\\(a)\"; C\(i - 1)(a: b) }\n" }
-        source += "ScrollView(offset: $y) { C20(a: join(items, \", \")) }"
+        source += "ScrollView(offset: $y) { C20(a: join(items, \", \")); Text(f60(\"\\(join(items, \", \")) \\(y)\")) }"
         let start = Date()
         _ = try findings(source)
         XCTAssertLessThan(Date().timeIntervalSince(start), 10)
