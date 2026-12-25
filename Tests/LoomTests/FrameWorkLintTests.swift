@@ -91,11 +91,11 @@ final class FrameWorkLintTests: XCTestCase {
 
     func testAModuleIsReportedInItsOwnFile() throws {
         let module = "export component Header(items, y) {\n    Text(\"\\(join(items, \", \")) \\(y)\")\n}"
-        let found = try findings("import \"./header.loom\" as h\n" + scrolled("h.Header(items: items, y: y)"), modules: ["./header.loom": module])
+        let found = try findings("import h from \"./header.loom\"\n" + scrolled("h.Header(items: items, y: y)"), modules: ["./header.loom": module])
         XCTAssertEqual(found.map(\.line), [2])
         XCTAssertEqual(found.first?.file, "./header.loom")
         let allowed = module.replacingOccurrences(of: "\")\n}", with: "\") // allow frame-work: two names at most\n}")
-        XCTAssertEqual(try findings("import \"./header.loom\" as h\n" + scrolled("h.Header(items: items, y: y)"), modules: ["./header.loom": allowed]).count, 0)
+        XCTAssertEqual(try findings("import h from \"./header.loom\"\n" + scrolled("h.Header(items: items, y: y)"), modules: ["./header.loom": allowed]).count, 0)
     }
 
     func testAComponentOfTheHostIsNotReported() throws {
@@ -105,7 +105,7 @@ final class FrameWorkLintTests: XCTestCase {
 
     func testOnlyTheFieldsThatScrollCountInAGeometryRecord() throws {
         func source(_ field: String) -> String {
-            "state items = []\nstate g = {}\nScrollView {\nText(\"\\(count(filter(items, r => r.pinned))) \\(g.\(field))\")\n}.geometry($g)"
+            "state items = []\nstate g = [:]\nScrollView {\nText(\"\\(count(filter(items, r => r.pinned))) \\(g.\(field))\")\n}.geometry($g)"
         }
         for field in ["x", "y", "fromBottom", "fromTrailing"] { XCTAssertEqual(try findings(source(field)).count, 1, field) }
         for field in ["width", "height", "contentHeight"] { XCTAssertEqual(try findings(source(field)).count, 0, field) }
@@ -206,7 +206,7 @@ final class FrameWorkLintTests: XCTestCase {
         var source = "state items = []\nstate y = 0\nfunc f0(a) = \"\\(a)\"\n"
         for i in 1...60 { source += "func f\(i)(a) = f\(i - 1)(a) + f\(i - 1)(a)\n" }
         source += "component C0(a) { Text(\"\\(a) \\(y)\") }\n"
-        for i in 1...20 { source += "component C\(i)(a) { C\(i - 1)(a: \"\\(a)\\(a)\") }\n" }
+        for i in 1...20 { source += "component C\(i)(a) { let b = \"\\(a)\\(a)\"; C\(i - 1)(a: b) }\n" }
         source += "ScrollView(offset: $y) { C20(a: join(items, \", \")) }"
         let start = Date()
         _ = try findings(source)

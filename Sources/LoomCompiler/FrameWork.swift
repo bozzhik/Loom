@@ -181,13 +181,20 @@ struct FrameWorkScan {
         guard !slots.isEmpty else { return [] }
         for value in review.values {
             let compiled = gen.exprs[Int(value.index)]
-            guard compiled.usesLocals || slots.contains(where: { compiled.deps.contains($0) }) else { continue }
+            guard compiled.usesLocals || compiled.code.contains(where: Self.reachesFurther) || slots.contains(where: { compiled.deps.contains($0) }) else { continue }
             found = []
             let reading = read(value.expression, value.scope, [:], 0)
             if let frame = reading.frame { out += found.map { ($0, frame) } }
             if reading.varies, let frame = reading.frame { frames[value.index] = frame }
         }
         return out
+    }
+
+    private static func reachesFurther(_ instruction: Instr) -> Bool {
+        switch instruction {
+        case .apply, .each: return true
+        default: return false
+        }
     }
 
     mutating func scanBlocks() -> [(site: FrameSite, moment: FrameWork.Moment, frame: String?)] {
