@@ -42,7 +42,7 @@ for file in "$@"; do
 done | awk '
   function change(a, b) { return a ? sprintf("%+.2f %%", (b - a) * 100 / a) : "?" }
   function row(name, size, a, b, c, d) { printf "%-44s %7s %13s %13s %9s %13s %13s %9s\n", name, size, a, b, a + 0 ? change(a, b) : "", c, d, c + 0 ? change(c, d) : "" }
-  BEGIN { row("document", "bytes", "compile", "after", "", "check", "after", "") }
+  BEGIN { row("document", "bytes", "compile", "after", "check", "after") }
   NF < 6 { print "no count for " $NF; failed = 1; next }
   { a += $1; b += $2; c += $3; d += $4; size += $5; name = $6; sub(/.*\//, "", name); row(name, $5, $1, $2, $3, $4) }
   END { row("all", size, a, b, c, d); exit failed || !a || (b - a) * 100 / a > 0.5 || (d - c) * 100 / c > 5 }'
