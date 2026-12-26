@@ -46,6 +46,13 @@ pub enum Event {
 
 thread_local! {
     static REPORT: OnceCell<Box<dyn Fn(Event)>> = const { OnceCell::new() };
+    static BROADCAST: OnceCell<(u32, fn())> = const { OnceCell::new() };
+}
+
+pub fn on_broadcast(message: u32, report: fn()) -> Result<()> {
+    create()?;
+    BROADCAST.with(|slot| _ = slot.set((message, report)));
+    Ok(())
 }
 
 fn report(event: Event) {
@@ -69,6 +76,12 @@ unsafe extern "system" fn receive(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    if let Some((id, notify)) = BROADCAST.with(|slot| slot.get().copied())
+        && message == id
+    {
+        notify();
+        return LRESULT(0);
+    }
     match message {
         WM_WTSSESSION_CHANGE => report(Event::Session(wparam.0 as u32)),
         WM_POWERBROADCAST => {
