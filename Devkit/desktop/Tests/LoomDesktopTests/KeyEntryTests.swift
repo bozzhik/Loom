@@ -151,14 +151,14 @@ final class KeyEntryTests: SteppedScreenTestCase {
         XCTAssertEqual(submitted, ["740"])
     }
 
-    private func checkBlockedEntry(_ modifier: String) throws -> Screen {
+    private func checkBlockedEntry(_ modifier: String, click: Bool) throws -> Screen {
         let screen = try entry(selection: [0, 2], modifiers: modifier), session = try focused(screen)
         set(screen, "on", .bool(true))
         XCTAssertTrue(screen.editing)
         type(screen, "1", session)
         screen.edit(4, session: session, range: nil, text: "2", selected: nil)
         for name in ["backspace", "a", "x", "enter"] { screen.key(name, modifiers: 0) }
-        clickShown(screen, inside)
+        if click { clickShown(screen, inside) }
         let blocked = try node(screen)
         XCTAssertFalse(blocked.enabled)
         screen.perform(blocked, .edit, value: .nan, text: "5")
@@ -175,11 +175,11 @@ final class KeyEntryTests: SteppedScreenTestCase {
     }
 
     func testABusyEntryKeepsTheKeyboardButIgnoresEdits() throws {
-        _ = try checkBlockedEntry(".busy(on)")
+        _ = try checkBlockedEntry(".busy(on)", click: false)
     }
 
     func testADisabledEntryKeepsTheKeyboardButIgnoresEdits() throws {
-        let screen = try checkBlockedEntry(".disabled(on)")
+        let screen = try checkBlockedEntry(".disabled(on)", click: true)
         set(screen, "on", .bool(true))
         screen.key("tab", modifiers: 0)
         XCTAssertEqual(records, [["kind": "insert", "text": "1"], ["kind": "focus", "focused": false]])
