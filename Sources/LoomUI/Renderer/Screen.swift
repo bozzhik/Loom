@@ -112,6 +112,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var isAccessibilityHidden = false
     var viewSpeech: (() -> (role: LoomAccessibilityRole?, label: String?))?
     var isSecret = false
+    var isReadSecretly: Bool { sequence(first: self, next: \.parent).contains(where: \.isSecret) }
     public var dragThreshold = LoomPressTravel.dragThreshold
     var accessHost: () -> (isOutside: Bool, screen: Screen?) = { (false, nil) }
     var isWithheld: (_ readsSensitive: Bool) -> Bool = { _ in false }
@@ -2857,12 +2858,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         _ = layout(in: size)
     }
 
-    private func settleEntry(_ e: Element) -> Bool {
+    private func accepts(_ e: Element, copying: Bool = false) -> Bool {
         layoutChanges()
-        return fieldIsVisible(e)
+        return fieldIsVisible(e) && (copying || !e.style.disabled && !isBusy(e))
     }
-
-    private func accepts(_ e: Element) -> Bool { settleEntry(e) && !e.style.disabled && !isBusy(e) }
 
     private func enter(_ e: Element, _ record: Value) {
         if accepts(e) { report(e, record) }
@@ -2870,19 +2869,28 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func point(_ kind: String, _ e: Element, at local: CGPoint, modifiers: UInt32, wasFocused: Bool) {
-        enter(e, KeyEntry.pointer(kind, at: local, clicks: pressClicks, modifiers: modifiers, wasFocused: wasFocused))
+        enter(e, KeyEntry.pointer(kind, at: local, clicks: pressClicks, shift: modifiers & 1 != 0, wasFocused: wasFocused))
     }
 
     private func entryKey(_ name: String, _ e: Element, modifiers: UInt32) {
+        let far = modifiers & (4 | 16) != 0, extends = modifiers & 1 != 0
+        func command(_ name: String, shift: Bool = false) { enter(e, KeyEntry.command(name, shift: shift)) }
         switch name {
         case "escape": focus(nil)
         case "enter": if accepts(e) { submit(e, e.style.text) }
         case "c", "x":
-            guard name == "c" ? settleEntry(e) : accepts(e) else { return }
+            guard accepts(e, copying: name == "c"), !Field.secret(e), !isReadSecretly else { return }
             let selected = KeyEntry(e).selected
             guard !selected.isEmpty, Self.copy(selected) else { return }
-            if name == "x" { enter(e, KeyEntry.command("cut")) }
-        default: if let command = KeyEntry.command(name, modifiers: modifiers) { enter(e, command) }
+            if name == "x" { command("cut") }
+        case "backspace": command(far ? "deleteToStart" : "deleteBackward")
+        case "delete": command(far ? "deleteToEnd" : "deleteForward")
+        case "left": command(far ? "home" : "left", shift: extends)
+        case "right": command(far ? "end" : "right", shift: extends)
+        case "home", "up": command("home", shift: extends)
+        case "end", "down": command("end", shift: extends)
+        case "a": command("selectAll")
+        default: break
         }
     }
 
@@ -3672,10 +3680,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func settleField(_ original: Field) -> Bool {
         let changed = runtime.hasPendingChanges
-        if changed {
-            keepElements()
-            _ = layout(in: size)
-        }
+        layoutChanges()
         guard let field = painter.field, field.element.map(Field.opens) == true, fieldIsVisible(field.element) else { return false }
         if changed, field.sync() {
             refresh(field)
@@ -3855,7 +3860,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let mark = isEmbedded ? hostMark(in: area?.intersection(shown) ?? shown) : nil
         if isAccessibilityHidden, let mark { return [mark] }
         var nodes = Access(screen: self, type: type, field: painter.field, timeEntry: painter.timeEntry, focus: current, texts: painter.texts, readsSensitive: readsSensitive,
-                           hidesText: sequence(first: self, next: \.parent).contains(where: \.isSecret), leavesOut: { [painter, hostLeavesOut] in painter.isHosted($0) || hostLeavesOut($0) }, place: { self.stableLayer($0).then(self.placement) },
+                           hidesText: isReadSecretly, leavesOut: { [painter, hostLeavesOut] in painter.isHosted($0) || hostLeavesOut($0) }, place: { self.stableLayer($0).then(self.placement) },
                            embedded: { self.documents(in: $0).filter { !($0.isOutsideAccess && !$0.hidesHostedViews || $0.isWithheld(readsSensitive)) } }).nodes(runtime.root, in: area?.intersection(shown) ?? shown)
         if let takesAccess = accessHitTest() {
             for index in nodes.indices where nodes[index].screen === self && !nodes[index].frame.isEmpty && !takesAccess(CGPoint(x: nodes[index].frame.midX, y: nodes[index].frame.midY)) { nodes[index].frame = .zero }
@@ -3973,6 +3978,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             guard let (anchor, caret) = node.text?.spots(text), painter.field?.element !== e || painter.field?.edit.marked == nil else { return }
             focus(e)
             guard let field = painter.field, field.element === e else { return }
+            if KeyEntry.holds(e) {
+                guard composed == nil, accepts(e), !Field.secret(e), !isReadSecretly, e.style.text.utf8.elementsEqual(node.value.utf8) else { return }
+                let range = NSRange(location: min(anchor.offset, caret.offset), length: abs(anchor.offset - caret.offset))
+                return report(e, KeyEntry.select(KeyEntry(e).characterRange(range)))
+            }
             field.place(field.whole(anchor))
             field.place(field.whole(caret), extending: true)
             refresh(field, notify: false)

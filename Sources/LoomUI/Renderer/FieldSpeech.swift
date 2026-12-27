@@ -39,16 +39,21 @@ struct FieldSpeech {
 }
 
 extension Access {
-    func fieldText(_ e: Element) -> FieldSpeech? {
-        guard [.textField, .searchField, .tokenField].contains(e.kind), !Field.secret(e) else { return nil }
+    func fieldText(_ e: Element, value: String) -> FieldSpeech? {
+        guard Field.takes(e), e.kind != .codeField, !Field.secret(e), !value.utf8.contains(0) else { return nil }
         let own = field?.element === e ? field : nil
+        if KeyEntry.holds(e) {
+            let runs = LoomFieldTextRuns(value, lineStarts: [0])
+            guard own != nil else { return FieldSpeech(runs: runs) }
+            let entry = KeyEntry(e), range = entry.utf16Range(entry.selection)
+            return FieldSpeech(runs: runs, selection: (runs.position(of: range.location), runs.position(of: NSMaxRange(range))))
+        }
         return FieldLayout(e, type, field: own, texts: texts).speech(for: own, placed: place(e))
     }
 }
 
 extension FieldLayout {
-    func speech(for field: Field?, placed: Affine) -> FieldSpeech? {
-        guard !edit.text.utf8.contains(0) else { return nil }
+    func speech(for field: Field?, placed: Affine) -> FieldSpeech {
         let measures = field != nil && placed.isStraight, runs = runs(turned: measures && block.mirrored.contains(true))
         guard let field else { return FieldSpeech(runs: runs) }
         func position(_ offset: Int) -> LoomFieldTextRuns.Position {

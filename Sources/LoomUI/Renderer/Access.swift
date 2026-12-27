@@ -181,7 +181,8 @@ public struct Access {
             return !inner.isEmpty
         }
         if read(e) { return }
-        if hidesText, Field.takes(e) || [.text, .segments, .timePicker, .codeField, .tokenField].contains(e.kind) { return add(secret(e)) }
+        if hidesText, Field.takes(e) || [.text, .segments, .timePicker].contains(e.kind) { return add(secret(e)) }
+        if KeyEntry.holds(e), Field.secret(e) { return add(secret(e)) }
         if e.kind == .segments { return add(segments(e)) }
         if e.kind == .timePicker { return add(timeFields(e)) }
         if e.kind == .codeField { return add(codeCells(e)) }
@@ -195,7 +196,7 @@ public struct Access {
             node.focused = field?.element === e
             node.link = e.singleLink(in: text)
             node.allowed.formUnion(allowed(e, link: node.link != nil, menu: menu))
-            node.text = [.field, .area, .search].contains(node.role) ? fieldText(e) : nil
+            node.text = [.field, .area, .search].contains(node.role) ? fieldText(e, value: node.value) : nil
             if node.text != nil, !s.disabled { node.allowed.insert(.select) }
             if !waiting {
                 node.actions = LoomAccessibilityActions(for: e, moves: screen.rowMoves(e), charts: screen.chartSteps(e))

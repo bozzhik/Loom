@@ -59,8 +59,6 @@ extension Screen {
 
     var hidesHostedViews: Bool { isAccessibilityHidden && !accessHost().isOutside && (hostingView?.hostAccessibilityChildren != nil || hostingView?.hostAccessibilityIsElement != nil || spokenEditor != nil) }
 
-    var isReadSecretly: Bool { sequence(first: self, next: \.parent).contains(where: \.isSecret) }
-
     func performHosted(_ node: Access.Node, _ action: Access.Action, value: Double, text: String) {
         guard let root = sequence(first: self, next: \.parent).reversed().first,
               let now = root.accessNodes().first(where: { $0.owner === node.owner && $0.id == node.id && $0.screen === self }), now.enabled || action == .reveal, action != .named || now.names == node.names else { return }
