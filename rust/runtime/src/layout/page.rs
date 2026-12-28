@@ -140,6 +140,7 @@ pub(super) mod side {
     pub(super) const REFRESHED: u16 = 1 << 10;
     pub(super) const CHART: u16 = 1 << 11;
     pub(super) const HIDDEN_WORDS: u16 = 1 << 12;
+    pub(super) const MASK_SHOWN: u16 = 1 << 13;
 }
 
 #[derive(Clone, Copy)]
@@ -338,6 +339,7 @@ pub struct PageLayout {
     given_drafts: Vec<InstanceId>,
     pub row_generation: u64,
     pub row_keep: Option<f64>,
+    pub(crate) spoken_row: String,
     pub(crate) keeps_rows: bool,
     pub reduces_transparency: bool,
     pub fields: FieldHost,
@@ -383,6 +385,7 @@ pub struct PageLayout {
     pub(crate) tilts: crate::display::pointer_tilt::Tilts,
     pub(crate) answers: crate::display::Answers,
     pub(crate) signs: crate::display::Signs,
+    pub(crate) draws_frame: bool,
     pub(crate) scrollers: crate::display::Scrollers,
     pub(crate) cubes: crate::display::Cubes,
     pub(crate) tabs: crate::display::Tabs,
@@ -408,6 +411,7 @@ pub struct PageLayout {
     pub(crate) load_more: super::load_more::LoadMore,
     pub(crate) sprite_notes: Vec<crate::display::SpriteNote>,
     pub(crate) page_offset: Option<f64>,
+    pub(crate) other_page_offset: Option<Option<f64>>,
     pub(crate) pin_shifts: HashMap<InstanceId, f64>,
     pub(crate) game_queries: Option<crate::host::GameLink>,
     pub(crate) physics_heard: crate::display::PhysicsHeard,
@@ -523,6 +527,7 @@ impl Default for PageLayout {
             given_drafts: Vec::new(),
             row_generation: 0,
             row_keep: None,
+            spoken_row: String::new(),
             keeps_rows: false,
             reduces_transparency: false,
             fields: FieldHost::PLAIN,
@@ -566,6 +571,7 @@ impl Default for PageLayout {
             tilts: Default::default(),
             answers: Default::default(),
             signs: Default::default(),
+            draws_frame: false,
             scrollers: Default::default(),
             cubes: Default::default(),
             tabs: Default::default(),
@@ -591,6 +597,7 @@ impl Default for PageLayout {
             load_more: Default::default(),
             sprite_notes: Vec::new(),
             page_offset: None,
+            other_page_offset: None,
             pin_shifts: HashMap::new(),
             game_queries: None,
             physics_heard: Default::default(),
@@ -1847,6 +1854,17 @@ impl PageLayout {
             self.layout.tree.set_children(e, &self.children);
             self.layout.tree.mark(e, true, ParentChange::None);
         }
+    }
+
+    pub(crate) fn mark_mask_shown(&mut self, e: u32) {
+        self.bound[e as usize].side |= side::MASK_SHOWN;
+    }
+
+    pub(crate) fn fresh_text_mask(&self, e: u32) -> bool {
+        let tree = &self.layout.tree;
+        let parent = tree.n(e).parent;
+        self.bound[e as usize].side & side::MASK_SHOWN == 0 && parent != NIL
+            && matches!(tree.children(parent), [label, mask] if *mask == e && tree.n(*label).kind == Kind::Text)
     }
 
     pub(super) fn part_children(&mut self, e: u32) {

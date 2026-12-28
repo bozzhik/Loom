@@ -81,6 +81,7 @@ pub struct Target {
     pub switch: Point,
     pub scrub_hover: bool,
     pub checks_window: bool,
+    pub table_row_activation: bool,
     pub rtl: bool,
     pub mirrored_coordinates: bool,
     pub on_menu: Option<ActionId>,
@@ -334,7 +335,10 @@ pub enum Input<'a> {
         modifiers: u32,
         inverted: bool,
     },
-    RollsWheel(bool),
+    WheelRules {
+        rolls: bool,
+        embedded: bool,
+    },
     DropSwipe,
     SwipeRules {
         late: bool,
@@ -585,6 +589,7 @@ pub struct Controls {
     wheel_owner: Option<u32>,
     wheel_field: Option<crate::identity::InstanceId>,
     rolls_wheel: bool,
+    wheel_in_child: bool,
     late_swipe: bool,
     refused_swipes: [bool; 2],
     drops_swipe: bool,
@@ -1198,10 +1203,11 @@ impl Controls {
                     {
                         self.changes.push(Change::EndSwitchPreview { instance: *toggle });
                     }
+                    let activated = if t.table_row_activation { c.tap_on_press } else { press.state.activates_on_press };
                     if cancelled
                         || self.links.takes_press()
                         || press.state.held
-                        || press.state.activates_on_press
+                        || activated
                         || !c.can_activate()
                     {
                         continue;
@@ -1703,8 +1709,9 @@ impl Controls {
                 Input::SwipeRules { late, refused } => {
                     (self.late_swipe, self.refused_swipes) = (late, refused);
                 }
-                Input::RollsWheel(rolls) => {
+                Input::WheelRules { rolls, embedded } => {
                     self.rolls_wheel = rolls;
+                    self.wheel_in_child = embedded;
                     if !rolls {
                         self.wheel_roll = None;
                     }
@@ -2644,12 +2651,11 @@ impl Controls {
             if let Some(glide) = &mut self.glide {
                 glide.owner = owner.map(|id| scene.targets[id as usize].identity);
             }
-            if !precise || axis != Axis::Vertical && delta.x.abs() <= delta.y.abs() {
-                self.wheel_router = router;
-                self.wheel_chain = chain;
-                return;
+            if precise && !self.wheel_in_child
+                && (axis == Axis::Vertical || delta.x.abs() > delta.y.abs())
+            {
+                self.stretch_edge(scene, point, -left, axis, owner, time);
             }
-            self.stretch_edge(scene, point, -left, axis, owner, time);
         }
         self.wheel_router = router;
         self.wheel_chain = chain;
