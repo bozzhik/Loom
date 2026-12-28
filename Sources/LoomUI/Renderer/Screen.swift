@@ -20,8 +20,6 @@ import LoomSpelling
 
 public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     #if os(Linux) || os(Windows)
-    public typealias DisplayPage = (handle: UInt64, children: [(String, UInt64)])
-    public static var rustPage: ((Screen, CGSize, Double, Double) throws -> DisplayPage)?
     var hostedPage: RustHostedPage?
     var hostedRefusal: (runtime: ObjectIdentifier, reason: String)?
     private var swiftPointerNeed: (runtime: ObjectIdentifier, needs: Bool)?
@@ -57,25 +55,17 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard !isSecret, !isShielded, !isHeldFromCapture(), !painter.leavesOutProtected,
               secretInputs.isEmpty, type.secrets.isEmpty, !holdsOldSecrets else { return fallback("protected surface") }
         guard canvas.t.isEven, canvas.blend == nil, !canvas.isInlineImage else { return fallback("canvas transform or blend") }
-        let page: DisplayPage
-        if let prepare = Self.rustPage {
-            do { page = try prepare(self, size, scale, time) }
-            catch { return fallback("host could not prepare page") }
-        } else {
-            if let reason = updateHostedPage(size, scale: scale, time: time) { return fallback(reason) }
-            guard let handle = hostedPage?.handle else { return fallback("hosted page lost") }
-            rustPageTime = (time, clock.uptime())
-            page = (handle, [])
-        }
-        let before = hostedPage?.scrolls ?? []
+        if let reason = updateHostedPage(size, scale: scale, time: time) { return fallback(reason) }
+        guard let page = hostedPage?.handle, let before = hostedPage?.scrolls else { return fallback("hosted page lost") }
+        rustPageTime = (time, clock.uptime())
         if rustWheelMoves {
-            rustWheelMoves = inputRustPage(page.handle, size, scale: scale, at: .zero, events: [[.int(10)]]).consumed
+            rustWheelMoves = inputRustPage(page, size, scale: scale, at: .zero, events: [[.int(10)]]).consumed
             if let rustRollPoint {
                 drawsRustPage = true
                 hearRustScroll(since: before, precise: false)
                 lookAfterRustScroll(rustRollPoint)
                 drawsRustPage = false
-                if hostedPage != nil, runtime.hasPendingChanges, let reason = updateHostedPage(size, scale: scale, time: time) { return fallback(reason) }
+                if runtime.hasPendingChanges, let reason = updateHostedPage(size, scale: scale, time: time) { return fallback(reason) }
             }
             if rustWheelMoves { loom_host_redraw() }
         }
@@ -84,20 +74,19 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             wakeHostedPage()
             stepLiveScroll()
             drawsRustPage = false
-            if hostedPage != nil, let reason = updateHostedPage(size, scale: scale, time: time) { return fallback(reason) }
+            if let reason = updateHostedPage(size, scale: scale, time: time) { return fallback(reason) }
         }
         Screen.placingRustPage = self
         loom_host_page_begin()
-        guard page.children.allSatisfy({ loom_host_page_child($0, $1) }) else { return fallback("invalid hosted page") }
         guard canvas.clips.allSatisfy({ loom_host_page_clip($0.rect.minX, $0.rect.minY, $0.rect.maxX, $0.rect.maxY, $0.radii.tl, $0.radii.tr, $0.radii.br, $0.radii.bl, $0.radii.isSmooth) }) else { return fallback("too many rounded corners") }
-        guard loom_host_page_place(page.handle, Float(size.width), Float(size.height), Float(scale), Float(canvas.t.tx), Float(canvas.t.ty),
+        guard loom_host_page_place(page, Float(size.width), Float(size.height), Float(scale), Float(canvas.t.tx), Float(canvas.t.ty),
                                     Float(canvas.t.zoom ?? canvas.t.a), min(1, max(0, canvas.alpha)), canvas.isFlat, paintsBackground ? background.packed : 0) else {
-            if hostedPage != nil { hostedRefusal = (ObjectIdentifier(runtime), "display or native resource unavailable") }
+            hostedRefusal = (ObjectIdentifier(runtime), "display or native resource unavailable")
             return fallback("display or native resource unavailable")
         }
         fallbackReason = nil
         drawsRustPage = true
-        rustPagePlace = page.children.isEmpty ? (page.handle, size, scale) : nil
+        rustPagePlace = (page, size, scale)
         if let scenes, let hostedPage {
             _ = hostedPage.readMotion()
             scenes.sync()

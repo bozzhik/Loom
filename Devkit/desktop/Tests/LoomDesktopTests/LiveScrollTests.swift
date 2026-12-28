@@ -58,6 +58,12 @@ final class LiveScrollTests: ScreenTestCase {
         XCTAssertEqual(events, ["began 0 feed 0", "changed 40 feed 0", "ended 40 feed 0.125"])
     }
 
+    func testAPullPastTheTopReportsHowFarTheListStretches() throws {
+        let screen = try open()
+        screen.scroll(point, dx: 0, dy: 30, precise: true)
+        XCTAssertEqual(events.map { $0.prefix(9) }, ["began 0 f", "changed -"])
+    }
+
     func testActionsAndTheScrollBarDoNotCount() throws {
         let screen = try open()
         screen.send("jump")

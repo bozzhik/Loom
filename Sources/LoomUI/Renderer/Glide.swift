@@ -239,9 +239,9 @@ extension Screen {
         if owner.kind == .host { return hostWheel?(p, HostWheel(dx: dx, dy: dy, momentum: owner.last == nil ? .began : .changed)) == true }
         #if os(Linux) || os(Windows)
         if owner.kind == .page {
-            if turnRustPage(p, dx: dx, dy: dy, precise: true, momentum: 4) == true { return true }
-            endLiveScroll()
-            return false
+            let goesOn = turnRustPage(p, dx: dx, dy: dy, precise: true, momentum: 4) == true
+            if !goesOn { endLiveScroll() }
+            return goesOn
         }
         #endif
         if owner.kind == .field {
