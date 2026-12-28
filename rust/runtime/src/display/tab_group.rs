@@ -420,9 +420,22 @@ impl TabGroup {
 pub(crate) struct Tabs {
     read: Option<(u64, [u64; 3])>,
     group: Option<Box<TabGroup>>,
+    is_flat: bool,
 }
 
 impl Tabs {
+    pub fn is_flat(&self) -> bool {
+        self.is_flat
+    }
+
+    pub fn set_flat(&mut self, is_flat: bool) {
+        if std::mem::replace(&mut self.is_flat, is_flat) != is_flat
+            && let Some(tabs) = &mut self.group
+        {
+            tabs.is_stale = true;
+        }
+    }
+
     pub fn is_stale(&self) -> bool {
         self.group.as_ref().is_some_and(|tabs| tabs.is_stale)
     }

@@ -20,12 +20,13 @@ final class RustHostedPicksTests: XCTestCase {
     private static let bar = """
     meta tabGroup = "tabs"
     meta tabGroupState = "group"
+    state at = 0
     state group = ["selected": 0, "reorder": false, "hidden": false]
     on tabSelect(index, dragged) { group = [...group, "selected": index]
         emit("pick", index) }
     ZStack(alignment: .topLeading) {
         HStack(spacing: 0) { for i in range(3) key i { Text("Tab " + str(i)).frame(width: 80, height: 40).id("tabs.item." + str(i)) } }
-            .id("tabs").frame(width: 240, height: 40).background(.background)
+            .id("tabs").frame(width: 240, height: 40).background(.background).margin(top: 30)
     }.frame(width: 320, height: 100)
     """
 
@@ -102,6 +103,18 @@ final class RustHostedPicksTests: XCTestCase {
         }
     }
 
+    func testTabsHaveALensOnlyWhenTheAppWantsOne() throws {
+        hold(TabGroup.lensEnabled, { false }) { TabGroup.lensEnabled = $0 }
+        let flat = try film(Self.bar, rust: false, 1, rtl: false), said = told
+        XCTAssertEqual(said, ["pick 2"])
+        for wants in [false, true] {
+            TabGroup.lensEnabled = { wants }
+            let swift = try film(Self.bar, rust: false, 1, rtl: false), rust = try film(Self.bar, rust: true, 1, rtl: false)
+            XCTAssertEqual(zip(swift, rust).enumerated().filter { $1.0 != $1.1 }.map(\.offset), [], "\(wants)")
+            XCTAssertEqual([swift == flat, told == said], [!wants, true])
+        }
+    }
+
     #if os(Linux)
     func testAThumbThatRisesWithoutGlassIsDrawnOnce() throws {
         GlassSetting.requested = .flat
@@ -111,19 +124,6 @@ final class RustHostedPicksTests: XCTestCase {
             let swift = try film(line, rust: false, 1.25, rtl: false), rust = try film(line, rust: true, 1.25, rtl: false)
             XCTAssertEqual(zip(swift, rust).enumerated().filter { $1.0 != $1.1 }.map(\.offset), [], line)
         }
-    }
-
-    func testAClickOnATabReachesTheApp() throws {
-        setenv("TG_RUST_UI_TABS", "1", 1)
-        defer { unsetenv("TG_RUST_UI_TABS") }
-        let screen = try open(Self.bar), point = CGPoint(x: 200, y: 20)
-        _ = try shot(screen)
-        screen.down(point, button: 0, clicks: 1, modifiers: 0)
-        _ = try shot(screen, after: 0.05)
-        screen.up(point, button: 0, clicks: 1, modifiers: 0)
-        _ = try shot(screen, after: 1)
-        XCTAssertTrue(screen.drawsRustPage, screen.hostedRefusal?.reason ?? "")
-        XCTAssertEqual(told, ["pick 2"])
     }
     #endif
 }

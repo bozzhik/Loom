@@ -630,6 +630,7 @@ fn open_live<'a>(
         now: 0.0,
         reduces_motion: false,
         reduces_transparency: false,
+        flat_tabs: false,
         inactive: false,
         fields: Default::default(),
         grid: Grid {

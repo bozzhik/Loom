@@ -15,10 +15,13 @@ use loom_runtime::{
         page::{PageLayout, TextHost, TextItem},
     },
     model::{Frame, SlotId, Trust, Value},
+    page::{Page, Surface},
     session::{Event, Input, Session},
 };
 
 struct Host;
+
+impl loom_runtime::access::AccessHost for Host {}
 
 impl TextHost for Host {
     fn text(&mut self, _: TextItem<'_>, _: f64) -> TextAnswer {
@@ -656,4 +659,40 @@ fn a_pressed_lens_rises_over_a_row_without_glass_and_rests_as_a_plain_pill() {
         },
         1e-6,
     );
+}
+
+#[test]
+fn a_host_that_wants_flat_tabs_gets_a_plate_instead_of_the_lens() {
+    let bytes = document();
+    let surface = |now, flat_tabs| Surface {
+        viewport: SIZE,
+        now,
+        flat_tabs,
+        ..Default::default()
+    };
+    let touch = |page: &mut Page<'_>, time, event, flat| {
+        let input = [TimedInput { time, event }];
+        page.step_inputs(&[], &input, surface(time, flat), &mut Host, |_, _, _| {
+            Tap::default()
+        })
+        .unwrap();
+    };
+    let mut page =
+        Page::open_owned(&bytes, Trust::App, &[], &[], surface(0., true), &mut Host).unwrap();
+    for (round, flat) in [true, false, true].into_iter().enumerate() {
+        let time = 10. * round as f64 + 1.;
+        touch(&mut page, time, Touch::Press { point: item(1) }, flat);
+        let shot = page
+            .step(&[], &[], surface(time + 3., flat), &mut Host)
+            .unwrap();
+        let scene = shot.display.drawing().unwrap();
+        let plates = scene.commands.iter().filter(|command| {
+            matches!(command.step, Step::Group { effect: Effect::Shadow { radius: 10., .. }, .. })
+        });
+        assert_eq!(
+            (scene.tabs.is_empty(), plates.count()),
+            (flat, usize::from(flat))
+        );
+        touch(&mut page, time + 4., Touch::CancelPress, flat);
+    }
 }

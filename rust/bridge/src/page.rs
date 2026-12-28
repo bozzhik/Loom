@@ -94,7 +94,7 @@ fn surface(value: Input<'_>) -> Option<Surface> {
     else {
         return None;
     };
-    let flags: u8 = integer(flags)?;
+    let flags: u16 = integer(flags)?;
     Some(Surface {
         viewport: Size {
             width: number(width)?,
@@ -110,6 +110,7 @@ fn surface(value: Input<'_>) -> Option<Surface> {
         reduces_motion: flags & 4 != 0,
         accessibility: flags & 8 != 0,
         reduces_transparency: flags & 32 != 0,
+        flat_tabs: flags & 256 != 0,
         inactive: flags & 64 != 0,
         fields: fields(value, flags & 128 != 0)?,
         row_keep: match row_keep {
@@ -121,7 +122,7 @@ fn surface(value: Input<'_>) -> Option<Surface> {
 }
 
 fn looks_ahead(value: Input<'_>) -> bool {
-    list(value).and_then(|all| integer::<u8>(*all.get(5)?)).is_some_and(|flags| flags & 16 != 0)
+    list(value).and_then(|all| integer::<u16>(*all.get(5)?)).is_some_and(|flags| flags & 16 != 0)
 }
 
 fn fields(value: Input<'_>, hosts_text_fields: bool) -> Option<FieldHost> {
@@ -3104,13 +3105,13 @@ mod measurement_tests {
             let [one, zero] = [Input::Double(1.), Input::Double(0.)];
             let fields = [one, one, zero, one, one, Input::Int(flags), Input::Null, Input::Int(0)];
             surface(Input::List(&fields))
-                .map(|s| [s.dark, s.right_to_left, s.reduces_motion, s.accessibility, s.reduces_transparency, s.inactive, s.fields.hosts_text_fields])
+                .map(|s| [s.dark, s.right_to_left, s.reduces_motion, s.accessibility, s.reduces_transparency, s.inactive, s.fields.hosts_text_fields, s.flat_tabs])
         };
-        for (at, flag) in [1, 2, 4, 8, 32, 64, 128].into_iter().enumerate() {
+        for (at, flag) in [1, 2, 4, 8, 32, 64, 128, 256].into_iter().enumerate() {
             assert_eq!(read(flag), Some(std::array::from_fn(|i| i == at)));
         }
-        assert_eq!((read(0), read(16)), (Some([false; 7]), Some([false; 7])));
-        assert_eq!((read(255), read(256)), (Some([true; 7]), None));
+        assert_eq!((read(0), read(16)), (Some([false; 8]), Some([false; 8])));
+        assert_eq!((read(511), read(65536)), (Some([true; 8]), None));
     }
 
     fn ask(metrics: &mut Measurements) -> TextAnswer {

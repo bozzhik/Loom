@@ -1070,7 +1070,7 @@ impl PageLayout {
         self.begin_naps(stage);
         self.tilts.begin();
         self.cubes.begin();
-        if self.follow_tabs(stage, grid, into.allows_lenses()) {
+        if self.follow_tabs(stage, grid, into.allows_lenses() && !self.tabs.is_flat()) {
             into.wake = Some(into.wake.map_or(FRAME, |wake| wake.min(FRAME)));
         }
         let quiet = allow_keep
