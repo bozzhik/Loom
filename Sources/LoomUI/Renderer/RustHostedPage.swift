@@ -29,6 +29,7 @@ final class RustHostedPage {
     }
     private var slides: [(row: ElementLink, move: [Value])] = [], ghosts: [AnyHashable: (row: Int, until: Double)] = [:], fades: [(row: Int, command: [Value])] = [], recordsRows = false, hasTurned = false, drafts: [Value] = [], found: [Value] = [], followed: Double??
     private var uncovered: [ObjectIdentifier: Double] = [:], hasStepped = false
+    var began: (Element) -> Double? = { _ in nil }
     private weak var runtime: LoomRuntime?
     private(set) var takesKeys = false, reason: String?, isMoving = false, deadline = Double.infinity
     private(set) var scrolls: [LoomRustScroll] = [], surface: Surface?
@@ -85,6 +86,8 @@ final class RustHostedPage {
         if next != opening {
             if page != nil {
                 wake(layout)
+                let starts = next.runtime == opening?.runtime ? keyframesBegan() : [:]
+                began = { starts[ObjectIdentifier($0)] }
                 swipes.forgetRust()
                 holdsSwipes = true
             }
@@ -325,7 +328,23 @@ final class RustHostedPage {
         session = LoomRustSession(runtime, text: type, settings: .list(values(surface)), colors: colors, drawsPins: true)
         guard page != nil else { reason = reason ?? "open refused"; return false }
         if rowRules != RowRules() { sendRowRules() }
+        keyframesBegan(began)
+        began = { _ in nil }
         return readMotion()
+    }
+
+    @discardableResult
+    func keyframesBegan(_ given: ((Element) -> Double?)? = nil) -> [ObjectIdentifier: Double] {
+        guard let runtime, runtime.document.uses(.keyframes) else { return [:] }
+        var known: [ObjectIdentifier: [Value]] = [:], views: [(id: ObjectIdentifier, asked: Value)] = []
+        runtime.root.forEachInSubtree { e in
+            let start = given?(e)
+            guard e.style.keyframes != nil, given == nil || start != nil, let way = way(to: e, &known) else { return }
+            views.append((ObjectIdentifier(e), .list([.list(way), start.map(Value.double) ?? .null])))
+        }
+        guard !views.isEmpty, var starts = observe([.string("keyframesBegan"), .list(views.map(\.asked))]) else { return [:] }
+        if given != nil { _ = tick() }
+        return views.reduce(into: [:]) { known, view in known[view.id] = starts.double().flatMap { $0.isFinite ? $0 : nil } }
     }
 
     private func sendRowRules() {
@@ -532,6 +551,7 @@ extension Screen {
             self.runHandlers(in: size, at: time)
         }
         if needsSwiftLayout || physicsSimulation != nil && (runtime.hasPendingChanges || runtime.hasDeferredRust) { hear() }
+        if hostedPage == nil { held.began = painter.animations.keyframesBegan }
         hostedPage = held
         held.rowRules = .init(fades: session.hostRules.fadesOffscreenMoves, backdrop: session.hostRules.moveBackdrop)
         let flags = (theme.isDark ? 1 : 0) | (rightToLeft ? 2 : 0) | (LoomStandardLibrary.reduceMotion ? 4 : 0) | 16 | (GlassSetting.reducesTransparency ? 32 : 0) | (!painter.glass.keyWindow() ? 64 : 0) | (painter.nativeControls.contains(.textField) ? 128 : 0)

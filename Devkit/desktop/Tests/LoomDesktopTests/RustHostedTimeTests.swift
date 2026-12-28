@@ -7,7 +7,7 @@ import XCTest
 final class RustHostedTimeTests: DesktopTextTestCase {
     private let window = TestRenderWindow()
     private let dims = CGPoint(x: 20, y: 20), shrinks = CGPoint(x: 20, y: 60)
-    private let page = """
+    private var page = """
     VStack(spacing: 0) {
         Rect().fill(.red).frame(width: 200, height: 40).onTap {}
         Rect().fill(.blue).frame(width: 200, height: 40).pressScale(0.5).pressOpacity(1).onTap {}
@@ -15,17 +15,19 @@ final class RustHostedTimeTests: DesktopTextTestCase {
     }.fillWidth().fillHeight()
     """
 
-    private func draw(inRust: Bool, _ steps: [(time: Double, act: (Screen) -> Void)]) throws -> Data {
+    private func draw(inRust: Bool, _ steps: [(time: Double, act: (Screen) -> Void)], held: [Bool] = []) throws -> Data {
         let wasOn = RustHostedPage.isOn
         RustHostedPage.isOn = inRust
         defer { RustHostedPage.isOn = wasOn }
         let screen = try make(page)
         screen.clock.uptime = { [unowned self] in time }
+        var drawn = 0
         return try captureData(size, frame: { [unowned self] scale in
             window.perform { screen.frame(size, scale: scale, time: time) }
-            XCTAssertEqual(screen.drawsRustPage, inRust)
+            XCTAssertEqual(screen.drawsRustPage, inRust && (held.isEmpty || held[drawn]), "\(drawn)")
         }) { [unowned self] index in
             guard index < steps.count else { return false }
+            drawn = index + 1
             window.perform { steps[index].act(screen) }
             time = steps[index].time
             return true
@@ -47,6 +49,26 @@ final class RustHostedTimeTests: DesktopTextTestCase {
 
     private func lift(_ p: CGPoint, at now: Double) -> (Screen) -> Void {
         { [unowned self] in time = now; $0.up(p, button: 0, clicks: 1, modifiers: 0) }
+    }
+
+    func testKeyframesGoOnWhenThePageIsHandedOverOrWornInAnotherTheme() throws {
+        page = """
+        ZStack(alignment: .topLeading) {
+            Rect().fill(.red).frame(width: 40, height: 40).keyframes(opacity: [0, 1], duration: 0.5)
+            Rect().fill(.red).frame(width: 40, height: 40).offset(x: 50).keyframes(x: [0, 40], duration: 1.7, repeat: true, curve: "linear")
+            Rect().fill(.red).frame(width: 40, height: 40).offset(x: 150).keyframes(opacity: [0, 1], duration: 1, delay: 3.4)
+            Text("Copy me").selectable().offset(y: 60)
+        }.fillWidth().fillHeight()
+        """
+        let text = CGPoint(x: 20, y: 70), rests: (Screen) -> Void = { _ in }
+        let copies: [(Double, (Screen) -> Void)] = [(1.5, rests), (3, { [unowned self] in time = 3; $0.down(text, button: 1, clicks: 1, modifiers: 0); $0.up(text, button: 1, clicks: 1, modifiers: 0) }), (3.2, rests), (4, { $0.openMenu = nil }), (4.7, rests)]
+        let wears: [(Double, (Screen) -> Void)] = [(1.5, rests), (3, { $0.repaint(dark: true) }), (3.2, rests), (4, { $0.repaint(dark: false) }), (4.7, rests)]
+        for (steps, held) in [(copies, [true, true, false, false, true, true]), (wears, [])] {
+            for count in 0...steps.count {
+                let part = Array(steps.prefix(count))
+                XCTAssertEqual(try draw(inRust: true, part, held: held), try draw(inRust: false, part), "\(count) \(held.isEmpty)")
+            }
+        }
     }
 
     func testAPressAfterARestShrinksFromTheMomentItHappens() throws {

@@ -608,6 +608,14 @@ impl Playing {
         self.clock.move_on(by);
     }
 
+    pub fn began(&self, now: f64) -> f64 {
+        self.clock.start() + now - self.pause.time(now)
+    }
+
+    pub fn begin(&mut self, start: f64) {
+        self.clock.start_at(start);
+    }
+
     pub fn goes_as(&self, other: &Self) -> bool {
         self.clock == other.clock && self.pause == other.pause && (Arc::ptr_eq(&self.source, &other.source) || self.source == other.source)
     }

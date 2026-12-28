@@ -412,3 +412,44 @@ fn requested_platform_controls_share_the_media_order_and_content_bounds() {
     assert_eq!(slots[4], Kind::Media as u8);
     assert!(crate::free(id));
 }
+
+#[test]
+fn keyframes_go_on_from_the_moment_another_page_began_them() {
+    use super::{Output, motion_tests::test_page, queries, step};
+    let id = test_page(r#"ZStack {
+        Media("editor").frame(width: 90, height: 28).keyframes(opacity: [0, 1], duration: 1, curve: "linear")
+    }"#);
+    let opacity = || {
+        let page = super::find::<super::PageHandle>(id).unwrap();
+        let guard = page.lock().unwrap();
+        let page = guard.as_ref().unwrap().page.snapshot().unwrap();
+        let at = page.session.instances().iter().position(|item| item.kind == Kind::Media as u8).unwrap();
+        ancestry(&page, at).unwrap().opacity
+    };
+    let way: Vec<_> = {
+        let page = super::find::<super::PageHandle>(id).unwrap();
+        let guard = page.lock().unwrap();
+        let nodes = guard.as_ref().unwrap().page.snapshot().unwrap().session.instances().iter().map(|item| i64::from(item.node.0)).collect::<Vec<_>>();
+        nodes.into_iter().flat_map(|node| [Input::Int(node), Input::Int(0), Input::Null]).collect()
+    };
+    let began = |way: &[Input<'_>], start| {
+        let bytes = queries::query(id, &[Input::Text("keyframesBegan"), Input::List(&[Input::List(&[Input::List(way), start])])]).unwrap();
+        f64::from_le_bytes(bytes.try_into().unwrap())
+    };
+    let draw = |time: f64| {
+        let time = [b"LPI0".as_slice(), &time.to_le_bytes()].concat();
+        assert_eq!(step(id, Some(&time), Output::Advance).state, crate::DONE);
+    };
+    draw(0.);
+    assert_eq!((opacity(), began(&way, Input::Null)), (0., 0.));
+    draw(2.);
+    assert_eq!(opacity(), 1.);
+    assert_eq!(began(&way, Input::Double(1.75)), 1.75);
+    draw(2.);
+    assert_eq!((opacity(), began(&way, Input::Null)), (0.25, 1.75));
+    draw(3.);
+    assert_eq!(opacity(), 1.);
+    assert!(began(&way[..3], Input::Double(3.)).is_nan());
+    assert!(began(&[Input::Int(99), Input::Int(0), Input::Null], Input::Double(3.)).is_nan());
+    assert!(crate::free(id));
+}

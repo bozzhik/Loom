@@ -1340,6 +1340,14 @@ impl<'doc> Page<'doc> {
         Ok(is_uncovered)
     }
 
+    pub fn keyframes_began(&mut self, id: crate::identity::InstanceId, start: Option<f64>) -> Option<f64> {
+        let began = self.layout.keyframes_began(id, start);
+        if start.is_some() {
+            self.show_rows_again();
+        }
+        began
+    }
+
     fn show_rows_again(&mut self) {
         self.layout.redraw();
         self.host_changed = true;

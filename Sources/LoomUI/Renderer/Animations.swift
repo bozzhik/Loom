@@ -536,7 +536,7 @@ private final class DesktopKeyframes {
     let onlyOpacityAndRectMask: Bool
     let turnsForever: Bool
     private let onlyNumbers: Bool
-    let clock: LoomKeyframeClock
+    var clock: LoomKeyframeClock
     let tracks: [String: LoomKeyframeTrack]
     let fill: KeyframeFill?
     let gradientColors: GradientTrack<ColorRef?>?
@@ -597,6 +597,8 @@ private final class DesktopKeyframes {
     }
 
     var isPaused: Bool { pause.isPaused }
+
+    func began(at now: Double) -> Double { clock.start + now - pause.time(at: now) }
 
     func follow(_ pauses: Bool, at now: Double) { pause.follow(pauses && loops, at: now) }
 
@@ -840,6 +842,7 @@ final class Animations {
     var scrolled = Scrolled()
     private(set) var lag = 0.0
     private var mediaOffset = 0.0
+    var began: [ObjectIdentifier: Double] = [:]
     private var tail = 0.0
     private var pace: Pace?
     weak var reordered: Element?
@@ -958,7 +961,7 @@ final class Animations {
     }
 
     func end() {
-        (update, left, shifts, carriers) = (nil, [:], [:], [])
+        (update, left, shifts, carriers, began) = (nil, [:], [:], [], [:])
     }
 
     var isChanging: Bool { update != nil }
@@ -1086,6 +1089,8 @@ final class Animations {
         return motion.frames?.isPaused == true
     }
 
+    func keyframesBegan(_ e: Element) -> Double? { motion(of: e)?.frames?.began(at: local(e, time)) }
+
     func pause(of e: Element) -> Double? {
         guard timed.isEmpty, lag == 0, let motion = motions[ObjectIdentifier(e)], !motion.running, motion.settling == nil else { return nil }
         return motion.frames?.rest(at: time)
@@ -1144,6 +1149,7 @@ final class Animations {
                     _ = motion.settling?.apply(to: &output, at: time)
                 }
                 motion.frames = s.keyframes.map { DesktopKeyframes($0, limits: limits, for: e, at: now, mediaOffset: mediaOffset) { local(e, $0) } }
+                if let start = began.removeValue(forKey: ObjectIdentifier(e)) { motion.frames?.clock.begin(at: start) }
                 motion.frames?.follow(pauses, at: local(e, now))
             }
             motion.stamp = rest.stamp

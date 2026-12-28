@@ -1088,6 +1088,12 @@ impl PageLayout {
         Ok(self.is_uncovered(e))
     }
 
+    pub(crate) fn keyframes_began(&mut self, id: crate::identity::InstanceId, start: Option<f64>) -> Option<f64> {
+        self.ensure_by_identity();
+        let e = self.live(id)?;
+        self.movers.keyframes_began(&self.layout.tree, e, start)
+    }
+
     pub fn content(&self, session: &Session<'_>, instance: u32) -> Result<(String, Value)> {
         let mut text = String::new();
         let spans = self.content_into(session, instance, &mut text)?;

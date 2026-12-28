@@ -1209,6 +1209,15 @@ impl Movers {
         self.motions.iter().filter(move |(_, motion)| glides(motion)).map(|(&e, _)| e)
     }
 
+    pub(crate) fn keyframes_began(&mut self, tree: &Tree, e: u32, start: Option<f64>) -> Option<f64> {
+        let now = self.clocks.local(tree, e, self.time?);
+        let playing = self.motions.get_mut(&e)?.playing.as_mut()?;
+        if let Some(start) = start {
+            playing.begin(start);
+        }
+        Some(playing.began(now))
+    }
+
     pub fn moves(&self, e: u32) -> bool {
         self.motions
             .get(&e)

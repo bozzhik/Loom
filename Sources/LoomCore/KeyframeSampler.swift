@@ -78,7 +78,7 @@ extension LoomKeyframes {
 }
 
 public struct LoomKeyframeClock {
-    private var start: Double
+    package private(set) var start: Double
     public let duration: Double
     private let offset: Double
     private let cycle: Double
@@ -96,6 +96,8 @@ public struct LoomKeyframeClock {
         self.init(k, start: local(k.since.map { $0 - mediaOffset } ?? now) + k.delay)
         if k.globalPhase, k.since == nil { start = local(now + k.delay) - (now + k.delay).truncatingRemainder(dividingBy: cycle) }
     }
+
+    package mutating func begin(at start: Double) { self.start = start }
 
     package var end: Double { start - offset + total }
 

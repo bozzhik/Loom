@@ -42,7 +42,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func fallback(_ reason: String) -> Bool {
         if let hostedPage {
-            if hostedPage.scrolls.isEmpty, !hostedPage.isSwiping { runtime.restoreDeferredFlush() } else { hostedPage.wake { relayout() } }
+            if hostedPage.scrolls.isEmpty, !hostedPage.isSwiping, !document.uses(.keyframes) { runtime.restoreDeferredFlush() } else { hostedPage.wake { relayout() } }
+            painter.animations.began = hostedPage.keyframesBegan()
             hostedPage.endSwipes()
             for e in hostedPage.pulled { takeEdge(e, at: rustWheelPoint) }
             if let list = hostedPage.turnedList { painter.scrolled = list }

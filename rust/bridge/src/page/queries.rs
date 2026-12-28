@@ -449,6 +449,17 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
             page.mark_found(&marks);
             w.byte(1)?;
         }
+        [Input::Text("keyframesBegan"), Input::List(views)] => {
+            let views = views.iter().map(|&view| match view {
+                Input::List(&[way, Input::Null]) => Some((way, None)),
+                Input::List(&[way, start]) => Some((way, Some(number(start)?))),
+                _ => None,
+            }).collect::<Option<Vec<_>>>()?;
+            let ways = views.iter().map(|view| view.0).collect::<Vec<_>>();
+            for (id, (_, start)) in row_ways::rows(page, &ways)?.into_iter().zip(views) {
+                w.floats(&[id.and_then(|id| page.keyframes_began(id, start)).unwrap_or(f64::NAN)])?;
+            }
+        }
         [Input::Text("captureMoves"), slot, field, Input::List(keys)] => {
             live.moves.capture(page, slot, field, keys, &mut w)?;
         }

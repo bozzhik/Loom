@@ -221,6 +221,14 @@ impl KeyframeClock {
         self.start -= by;
     }
 
+    pub fn start(&self) -> f64 {
+        self.start
+    }
+
+    pub fn start_at(&mut self, start: f64) {
+        self.start = start;
+    }
+
     pub fn duration(&self) -> f64 {
         self.duration
     }
