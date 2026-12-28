@@ -67,15 +67,24 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             rustPageTime = (time, clock.uptime())
             page = (handle, [])
         }
+        let before = hostedPage?.scrolls ?? []
         if rustWheelMoves {
             rustWheelMoves = inputRustPage(page.handle, size, scale: scale, at: .zero, events: [[.int(10)]]).consumed
             if let rustRollPoint {
                 drawsRustPage = true
+                hearRustScroll(since: before, precise: false)
                 lookAfterRustScroll(rustRollPoint)
                 drawsRustPage = false
                 if hostedPage != nil, runtime.hasPendingChanges, let reason = updateHostedPage(size, scale: scale, time: time) { return fallback(reason) }
             }
             if rustWheelMoves { loom_host_redraw() }
+        }
+        if documentLiveScroll != nil {
+            drawsRustPage = true
+            wakeHostedPage()
+            stepLiveScroll()
+            drawsRustPage = false
+            if hostedPage != nil, let reason = updateHostedPage(size, scale: scale, time: time) { return fallback(reason) }
         }
         Screen.placingRustPage = self
         loom_host_page_begin()
@@ -184,6 +193,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             hostedPage?.followSwipes { wakeHostedPage() }
             if painter.swipes.tracksReveal { claimedWheel?(p, HostWheel(dx: dx, dy: dy, precise: precise)) }
         }
+        hearRustScroll(since: before ?? [], precise: precise)
         if answer.moved { lookAfterRustScroll(p) }
         if precise, answer.consumed || answer.moved { rustTurnedAt = clock.now }
         if answer.consumed || answer.moved { loom_host_redraw() }
@@ -748,7 +758,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             }
         }
         if documentLiveScroll != nil {
-            if liveScrollRests { endLiveScroll() } else { followLiveScroll() }
+            stepLiveScroll()
             root = runtime.hasPendingChanges ? layout(in: size) : runtime.root
         }
         root = settle() ?? root

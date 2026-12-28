@@ -16,7 +16,7 @@ struct GlideOwner {
     static let host = GlideOwner(.host), page = GlideOwner(.page)
 
     let kind: Kind
-    private(set) weak var element: Element?
+    weak var element: Element?
     private(set) weak var field: Field?
     private(set) weak var screen: Screen?
     var last: CGPoint?
@@ -238,7 +238,11 @@ extension Screen {
         }
         if owner.kind == .host { return hostWheel?(p, HostWheel(dx: dx, dy: dy, momentum: owner.last == nil ? .began : .changed)) == true }
         #if os(Linux) || os(Windows)
-        if owner.kind == .page { return turnRustPage(p, dx: dx, dy: dy, precise: true, momentum: 4) == true }
+        if owner.kind == .page {
+            if turnRustPage(p, dx: dx, dy: dy, precise: true, momentum: 4) == true { return true }
+            endLiveScroll()
+            return false
+        }
         #endif
         if owner.kind == .field {
             guard let field = owner.field, field === painter.field, let e = field.element else { return false }

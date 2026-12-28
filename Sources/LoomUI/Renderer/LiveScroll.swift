@@ -40,4 +40,19 @@ extension Screen: DocumentEventHost {
     func followLiveScroll() {
         if let e = documentLiveScroll { reportLiveScrollStep(e, now: false) }
     }
+
+    func stepLiveScroll() { if liveScrollRests { endLiveScroll() } else { followLiveScroll() } }
+
+    #if os(Linux) || os(Windows)
+    func hearRustScroll(since before: [LoomRustScroll], precise: Bool) {
+        guard followsLiveScroll, let hostedPage, let (old, new) = zip(before, hostedPage.scrolls).first(where: { $0.instance == $1.instance && $0.offset.y != $1.offset.y }) else { return }
+        wakeHostedPage()
+        guard let e = hostedPage.turnedList?.element else { return }
+        let offset = e.scrollPosition
+        e.settleScroll(at: offset + old.offset.y - new.offset.y)
+        if glideOwner?.kind == .page { glideOwner?.element = e }
+        if precise, glideOwner?.time == nil { Self.touchedScroll = e }
+        scrollLive(ScrollStep(to: offset, of: e), on: e, precise: precise)
+    }
+    #endif
 }
